@@ -88,7 +88,7 @@ Cert:\LocalMachine\TrustedPublisher` (and `Cert:\LocalMachine\Root`). Never ask 
 
 ## Not the same thing: the advisory snapshot key
 
-The "unsigned advisory snapshot" note in **Security Advisory History** is about HTREASURE's own advisory-feed key from
+The "unsigned advisory snapshot" build warning is about HTREASURE's own advisory-feed key from
 the software standards (`ht-standards keygen`), passed with `-SigningKey`/`-KeyId`. A code-signing certificate does
 not replace it.
 
