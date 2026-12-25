@@ -25,7 +25,7 @@
 #
 # Advisory snapshot (HTREASURE standards; a different key from code signing): release builds must sign the bundled
 # advisory snapshot. Pass the offline key:  .\Build-Release.ps1 -SigningKey D:\offline\advisory.pem -KeyId <id>
-# Without it the build is marked INTERNAL (unsigned snapshot), and Security Advisory History says so.
+# Without it the build is marked INTERNAL (unsigned snapshot).
 param([string]$SigningKey, [string]$KeyId)
 $ErrorActionPreference = 'Stop'
 $dotnet = 'C:\Program Files\dotnet\dotnet.exe'

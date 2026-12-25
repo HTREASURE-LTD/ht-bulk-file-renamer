@@ -10,7 +10,7 @@ An HTREASURE LTD product. Copyright © 2026 HTREASURE LTD. All rights reserved.
 - File filtering (`*.txt;*.jpg`), optional recursive folder import (avoids directory junction loops).
 - Save/load XML presets (`.htpreset`), rename/undo history, progress and cancel-before-commit.
 - Staged rename with best-effort rollback on failure.
-- Security Advisory History (mandatory HTREASURE standard) and the HTREASURE Software Update Service hook.
+- Signed security advisory data (mandatory HTREASURE standard) and the HTREASURE Software Update Service hook.
 - Inno Setup installer source script and build instructions.
 
 ### New in 0.7.1 — Code signing in the release build
@@ -20,7 +20,7 @@ An HTREASURE LTD product. Copyright © 2026 HTREASURE LTD. All rights reserved.
 - **.NET 10.** The app and tests target `net10.0-windows`. Requirements: **64-bit Windows 10 version 1809 (build 17763) or later**; Windows 7, 8 and 8.1 are no longer supported. The installer and portable zip are self-contained, so users don't need to install .NET.
 - **Template build files.** `Directory.Build.props/.targets` import the template's branding build files and the standards build targets. Company, copyright year and version metadata, the executable icon (`<HTProductId>bulk-file-renamer</HTProductId>`) and the embedded product icon come from the template; the local copies (`Brand.cs`, `Branding\`) were removed in favour of the kit's `HTREASURE.Branding.WinForms` library (`BrandInfo`, `BrandWinForms`).
 - **Splash screen** (`BrandSplashForm`), shown only while the main window is built, as in the template. High-DPI mode `PerMonitorV2`; every window scales its 96-DPI layout.
-- **Security Advisory History** (mandatory): **Help → About → Security Advisory History** and **Help → Security Advisories** (`HTREASURE.Standards.WinForms`). Every build bundles an offline advisory snapshot (`security\advisory-snapshot.json`) and writes `ht-compatibility.json` (app id `ht-bulk-file-renamer`, channel `stable`, platform `windows-x64`, minimum OS 10.0.17763). A background advisory check runs at start-up once an advisory service is configured.
+- **Security advisories and updates** (`HTREASURE.Standards.WinForms`): the app has no Security Advisory History window; it tells the user about important security fixes and opens the update window directly. Every build bundles an offline advisory snapshot (`security\advisory-snapshot.json`) and writes `ht-compatibility.json` (app id `ht-bulk-file-renamer`, channel `stable`, platform `windows-x64`, minimum OS 10.0.17763). A background advisory check runs at start-up once an advisory service is configured.
 - **Help → Check for Updates** uses the HTREASURE Software Update Service once a signed release feed is configured (`<HTReleaseFeedUrl>`); until then it says so. Nothing is downloaded or installed without approval.
 - **Tools → Open Data Folder** (settings, presets, rename history), as in the template's Tools menu.
 - Long paths: .NET 10 handles paths of 260+ characters itself, so they are allowed without Windows' `LongPathsEnabled` setting.
@@ -80,7 +80,7 @@ Company identity and assets come from the brand kit in the template submodule (`
 - `AboutForm.cs`, `LicenceForm.cs` — About box and licence agreement.
 - `app.manifest` — Windows compatibility and long-path declaration.
 - `HTBulkFileRenamer.Tests\` — automated tests.
-- `..\external\` — submodules: `HT-Software-Template` (brand kit and branding libraries) and `ht-software-standards` (Security Advisory History, update service, build targets).
+- `..\external\` — submodules: `HT-Software-Template` (brand kit and branding libraries) and `ht-software-standards` (signed advisory data, update service, build targets).
 
 ## Build on Windows 11 with Visual Studio 2026
 1. Clone with submodules: `git clone --recurse-submodules https://github.com/HTREASURE-LTD/ht-bulk-file-renamer.git` (or `git submodule update --init` in an existing clone). Both submodules are private HTREASURE-LTD repositories.
@@ -88,7 +88,7 @@ Company identity and assets come from the brand kit in the template submodule (`
 3. Open `HTBulkFileRenamer.slnx`; Build > Rebuild Solution; run Ctrl+F5. Run tests with Test > Run All Tests (or `dotnet test HTBulkFileRenamer.slnx`).
 4. `Build-Release.ps1` builds the whole release into `Installer\Output\v<version>`: it runs the tests and, only if they pass, publishes a self-contained win-x64 build (about 120 MB, includes the .NET runtime), signs it when code signing is configured, compiles the installer, builds the portable zip (with `LICENSE.txt`), verifies signatures and writes `SHA256SUMS.txt`. Needs Inno Setup 6.3+.
    - **Code signing (Authenticode).** Set the `HT_SIGN_THUMBPRINT`/`HT_TIMESTAMP_URL` (certificate authority) or `HT_ARTIFACT_SIGNING_*` (Azure Artifact Signing) environment variables, the same as HT ISO Ripper. Without them the release is **unsigned** and the script warns. See [docs/CODE-SIGNING.md](docs/CODE-SIGNING.md), including the eligibility check for Artifact Signing.
-   - **Advisory snapshot signing (standards requirement).** Release builds must sign the bundled advisory snapshot: `.\Build-Release.ps1 -SigningKey D:\offline\advisory.pem -KeyId <key id>`. HTREASURE has not provisioned a production signing key yet (`ht-software-standards/security/keys/trusted-keys.json` is empty), so without `-SigningKey` the script builds an **internal** release (`HTRequireSignedSnapshot=false`), and Security Advisory History shows "Development build: the bundled advisory snapshot is not signed".
+   - **Advisory snapshot signing (standards requirement).** Release builds must sign the bundled advisory snapshot: `.\Build-Release.ps1 -SigningKey D:\offline\advisory.pem -KeyId <key id>`. HTREASURE has not provisioned a production signing key yet (`ht-software-standards/security/keys/trusted-keys.json` is empty), so without `-SigningKey` the script builds an **internal** release (`HTRequireSignedSnapshot=false`).
    - The script sets the runtime identifier inside the `.csproj` (`HTSelfContainedRelease`), not on the `dotnet publish` command line, because command-line `-r`/`--self-contained` also reach the standards CLI build and break `HTREASURE.Standards.targets`.
 5. When the advisory service and release feed exist, set `<HTAdvisoryServiceUrl>` and `<HTReleaseFeedUrl>` in `HTBulkFileRenamer.csproj`.
 
@@ -126,7 +126,7 @@ Company identity and assets come from the brand kit in the template submodule (`
 16. Prefix `{taken:yyyyMMdd}_` on camera photos and on non-photos (shows **Pending (no photo date)**).
 17. Export CSV and open it in Excel; check non-English filenames.
 18. Rename a file in a folder deeper than 260 characters.
-19. **Help → Security Advisories** and **Help → About → Security Advisory History**: the banner says the data is the bundled offline snapshot; **Export Security Report…** saves a report.
+19. **Help → About** opens the About window directly, and the Help menu has no security advisory entries.
 20. Run at 150% and 200% display scaling: windows and text scale cleanly.
 21. Install over 0.6.x and check the upgrade, the licence page and uninstall.
 

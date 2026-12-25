@@ -6,8 +6,10 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Xml.Linq;
 using System.Windows.Forms;
+using HTREASURE.Standards.Security;
 using HTREASURE.Standards.Updates;
 using HTREASURE.Standards.WinForms;
 
@@ -16,7 +18,7 @@ namespace HTBulkFileRenamer
     public class MainForm : Form
     {
         internal const string WebsiteUrl = "https://www.htreasure.com";
-        /// <summary>Advisory history and update service, configured from the values the build compiled in.</summary>
+        /// <summary>Security advisory data and update service, configured from the values the build compiled in.</summary>
         internal static readonly Lazy<HTStandardsRuntime> Standards = new Lazy<HTStandardsRuntime>(() => HTStandardsRuntime.FromAssembly(typeof(MainForm).Assembly));
 
         readonly List<FileEntry> files = new List<FileEntry>();
@@ -126,12 +128,10 @@ namespace HTBulkFileRenamer
             toolsMenu.DropDownItems.Add("&Open Data Folder", null, (s, e) => OpenDataFolder());
             toolsMenu.DropDownItems[0].ToolTipText = "Settings, saved presets and the rename history (history.tsv).";
 
-            // Mandatory HTREASURE standard: Help → About → Security Advisory History, and Help → Security Advisories.
             var helpMenu = new ToolStripMenuItem("&Help");
-            helpMenu.DropDownItems.Add(SecurityAdvisoryUi.CreateAboutMenu(this, ShowAbout, () => Standards.Value));
-            helpMenu.DropDownItems.Add(SecurityAdvisoryUi.CreateAdvisoriesMenuItem(this, () => Standards.Value));
+            helpMenu.DropDownItems.Add("&About", null, (s, e) => ShowAbout());
             helpMenu.DropDownItems.Add(new ToolStripSeparator());
-            helpMenu.DropDownItems.Add("&Check for Updates", null, (s, e) => CheckForUpdates());
+            helpMenu.DropDownItems.Add("&Check for Updates", null, async (s, e) => await CheckForUpdatesAsync());
             helpMenu.DropDownItems.Add("&Licence Agreement", null, (s, e) => ShowLicence(this));
             menu.Items.AddRange(new ToolStripItem[] { fileMenu, listMenu, renameMenu, viewMenu, toolsMenu, helpMenu });
             MainMenuStrip = menu;
@@ -302,7 +302,7 @@ namespace HTBulkFileRenamer
             // when no advisory service is configured; never installs anything).
             Shown += async (s, e) =>
             {
-                try { await SecurityAdvisoryUi.CheckInBackgroundAsync(this, Standards.Value); }
+                try { await CheckAdvisoriesInBackgroundAsync(); }
                 catch (Exception ex) { SetStatus("Security advisory check failed: " + ex.Message, StatusKind.Warning); }
             };
             string restoreProblem = LoadAppSettings();
@@ -402,15 +402,64 @@ namespace HTBulkFileRenamer
         }
         // Uses the HTREASURE Software Update Service once a signed release feed is configured (HTReleaseFeedUrl).
         // Nothing is downloaded or installed without the user's approval.
-        void CheckForUpdates()
+        async Task CheckForUpdatesAsync()
         {
-            if (Standards.Value.ReleaseFeedUrl == null)
+            if (checkingForUpdates) return;
+            var runtime = Standards.Value;
+            if (runtime.ReleaseFeedUrl == null)
             {
                 MessageBox.Show(this, "Automatic update checks are not set up for this version yet.\n\nNew versions are published by HTREASURE LTD at " + WebsiteUrl + ".",
                     "Check for Updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            SecurityAdvisoryUi.ShowHistory(this, Standards.Value);
+            checkingForUpdates = true;
+            UpdateCheckResult result;
+            try { result = await runtime.Updates.CheckAsync(); }
+            finally { checkingForUpdates = false; }
+            if (IsDisposed) return;
+            if (!result.Success)
+                MessageBox.Show(this, result.Message, "Check for Updates", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            else if (result.SecurityUpdates.Count > 0)
+                ShowSecurityUpdate(runtime, result);
+            else if (result.FeatureUpdates.Count > 0)
+            {
+                var latest = result.FeatureUpdates[result.FeatureUpdates.Count - 1];
+                MessageBox.Show(this, "Version " + latest.Version + " is available. Feature updates are optional.\n\n" + latest.ReleaseNotes + "\n\nDownload it from " + WebsiteUrl + ".",
+                    "Check for Updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else
+                MessageBox.Show(this, BrandInfo.ProductName + " " + BrandInfo.ProductVersion + " is up to date.", "Check for Updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        bool checkingForUpdates;
+        // Silent when offline or when no advisory service is configured. Tells the user about a new advisory that may
+        // affect this version and offers the update check; never installs anything.
+        async Task CheckAdvisoriesInBackgroundAsync()
+        {
+            var runtime = Standards.Value;
+            if (runtime.AdvisoryServiceUrl == null) return;
+            var outcome = await runtime.Advisories.SyncAsync();
+            if (outcome.NewlyRelevant.Count > 0 && !IsDisposed)
+                SecurityNotifications.ShowNewAdvisories(this, outcome.NewlyRelevant,
+                    runtime.ReleaseFeedUrl == null ? (Func<Task>)null : CheckForUpdatesAsync);
+        }
+        // Opens the update window for the most severe advisory a release fixes. It installs only after the user approves
+        // and the package is verified.
+        void ShowSecurityUpdate(HTStandardsRuntime runtime, UpdateCheckResult result)
+        {
+            var affecting = runtime.Advisories.LoadOffline().Assessments
+                .Where(a => a.Status == AdvisoryStatus.Affected || a.Status == AdvisoryStatus.UnderReview)
+                .OrderByDescending(a => a.Advisory.SeverityLevel).ToList();
+            var fix = affecting.Select(a => runtime.Updates.FindSecurityFix(a)).FirstOrDefault(o => o.Available);
+            if (fix == null)
+            {
+                // The release feed can be newer than the advisory data this copy holds.
+                MessageBox.Show(this, "Version " + string.Join(", ", result.SecurityUpdates.Select(r => r.Version)) + " contains a security fix.\n\nDownload it from " + WebsiteUrl + ". Nothing is installed automatically.",
+                    "Security update available", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            var resolves = affecting.Where(a => runtime.Updates.FindSecurityFix(a).Release == fix.Release).ToList();
+            var downloads = Path.Combine(Path.GetTempPath(), "HTREASURE", runtime.Application.AppId, "updates");
+            using (var dialog = new SecurityUpdateDialog(fix, resolves, runtime.Updates, downloads)) dialog.ShowDialog(this);
         }
         internal static void ShowLicence(IWin32Window owner)
         {
